@@ -33,7 +33,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: OpenAPI lint
-        run: pnpm dlx --package=@redocly/cli@1 redocly lint docs/specs/openapi.yaml --format=github-actions
+        run: npx --yes @redocly/cli@1 lint docs/specs/openapi.yaml --format=github-actions
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Unit
