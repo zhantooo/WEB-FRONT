@@ -1,5 +1,6 @@
 # Reusable deploy: build → push to ECR → Trivy → migrate (Helm pre-upgrade Job) → atomic rollout → smoke → auto-rollback.
-# Repository/environment variables (no secrets in git): AWS_ROLE_ARN, AWS_REGION, ECR_REGISTRY, EKS_CLUSTER.
+# Repository variables (no secrets in git): AWS_ROLE_ARN, AWS_REGION, ECR_REGISTRY, EKS_CLUSTER (Terraform outputs).
+# Environment variable per dev/prod: APP_ROLE_ARN (Terraform output app_irsa_role_arns).
 name: _deploy
 
 on:
@@ -82,6 +83,7 @@ jobs:
             -f "${{ inputs.values_file }}" \
             --set image.registry="${{ vars.ECR_REGISTRY }}" \
             --set image.tag="${{ steps.meta.outputs.sha }}" \
+            --set serviceAccount.roleArn="${{ vars.APP_ROLE_ARN }}" \
             --atomic --wait --timeout 10m --history-max 10
       - name: Post-deploy smoke (real user path, not /health)
         id: smoke

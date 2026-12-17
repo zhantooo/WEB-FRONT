@@ -1,0 +1,3 @@
+acmeEmail: ops@silteme.kz
+region: eu-central-1
+environments: [dev, prod]

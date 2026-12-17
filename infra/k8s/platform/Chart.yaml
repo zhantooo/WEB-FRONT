@@ -1,0 +1,5 @@
+apiVersion: v2
+name: silteme-platform
+description: Cluster-scoped objects for Silteme (installed by Terraform after the add-on CRDs exist)
+type: application
+version: 0.1.0
