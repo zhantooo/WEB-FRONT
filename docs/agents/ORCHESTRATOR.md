@@ -51,3 +51,37 @@ Commands run without a shell, so Windows `.cmd` shims are not supported.
 - The `--dry-run` scripted agent approves every request; it only proves the plumbing, not the judgement.
 
 Design review: [reviews/orchestrator-eng-review.md](reviews/orchestrator-eng-review.md) (gstack `plan-eng-review`, runner profile).
+
+## Phone → dev (Telegram text or voice) — #25
+
+```mermaid
+sequenceDiagram
+  participant P as Phone (Telegram)
+  participant B as phone bot (long polling)
+  participant G as Gemini STT
+  participant O as Orchestrator graph
+  participant GH as GitHub
+  P->>B: text or 🎙 voice note
+  B->>B: chat id allow-listed? (else ⛔ + id)
+  opt voice
+    B->>G: audio (ogg, ≤180 s)
+    G-->>B: transcript (kk / ru / en)
+    B-->>P: 🎙 Heard: “…”
+  end
+  B->>O: startRun({source: telegram, voice})  — one at a time, others queued
+  O->>GH: intake → issue labeled phone-triggered → PR (Closes #N) → deploy-dev.yml
+  O-->>P: ✅ Ready on dev: https://dev.silteme.kz, PR link, tests, tokens/$ · /approve <id>
+  P->>B: /approve <run-id> (after a human merges the PR)
+  B->>O: approve → deploy-prod.yml (prod environment approval)
+```
+
+Run it on the machine that has `claude` and `gh` logged in:
+
+```bash
+TELEGRAM_DEV_BOT_TOKEN=... ORCH_ALLOWED_CHAT_IDS=<team chat id> GEMINI_API_KEY=... \
+  pnpm --filter @silteme/orchestrator bot            # add --dry-run to rehearse with scripted agents
+```
+
+Commands: `/status [run-id]`, `/approve <run-id>`, `/help`. Tests: `orchestrator/test/phone.test.ts`. They cover the allow-list, the single-flight queue, voice transcription and its failure paths, the commands, and one end-to-end pass through the real graph with scripted agents.
+
+For grading, put the run log (`orchestrator/.runs/<id>/events.jsonl`, exported to `docs/agents/runs/`), the `phone-triggered` issue, the PR and chat screenshots in `presentation/dev-info.md`.
