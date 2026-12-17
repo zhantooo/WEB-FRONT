@@ -1,0 +1,98 @@
+# Reusable deploy: build → push to ECR → Trivy → migrate (Helm pre-upgrade Job) → atomic rollout → smoke → auto-rollback.
+# Repository/environment variables (no secrets in git): AWS_ROLE_ARN, AWS_REGION, ECR_REGISTRY, EKS_CLUSTER.
+name: _deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      ref: { type: string, required: true }
+      namespace: { type: string, required: true }
+      values_file: { type: string, required: true }
+      base_url: { type: string, required: true }
+      api_url: { type: string, required: true }
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build:
+    name: build + push (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    if: vars.AWS_ROLE_ARN != ''
+    strategy:
+      matrix:
+        app: [api, worker, web]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - id: meta
+        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          push: true
+          tags: ${{ vars.ECR_REGISTRY }}/silteme-${{ matrix.app }}:${{ steps.meta.outputs.sha }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.sha }}
+            NEXT_PUBLIC_API_URL=${{ inputs.api_url }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ vars.ECR_REGISTRY }}/silteme-${{ matrix.app }}:${{ steps.meta.outputs.sha }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  rollout:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ inputs.base_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - id: meta
+        run: echo "sha=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}" --region "${{ vars.AWS_REGION }}"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - name: Helm upgrade (atomic → automatic rollback if readiness probes fail)
+        run: |
+          helm upgrade --install silteme infra/k8s/silteme \
+            --namespace "${{ inputs.namespace }}" --create-namespace \
+            -f "${{ inputs.values_file }}" \
+            --set image.registry="${{ vars.ECR_REGISTRY }}" \
+            --set image.tag="${{ steps.meta.outputs.sha }}" \
+            --atomic --wait --timeout 10m --history-max 10
+      - name: Post-deploy smoke (real user path, not /health)
+        id: smoke
+        run: |
+          set -e
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "${{ inputs.api_url }}/v1/public/pages/silteme") && [ "$code" = 200 ] && break
+            sleep 6
+          done
+          test "$code" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' '${{ inputs.base_url }}/@silteme')" = 200
+      - name: Roll back on failed smoke / error spike
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: helm rollback silteme --namespace "${{ inputs.namespace }}" --wait

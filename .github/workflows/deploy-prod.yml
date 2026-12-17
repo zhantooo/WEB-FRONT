@@ -1,0 +1,35 @@
+# Promote main to prod. Gated by the `prod` GitHub Environment (required reviewers = human approval gate).
+name: deploy-prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why (issue / orchestrator run id)
+        required: false
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prod deploys only from main
+        run: test "${{ github.ref }}" = "refs/heads/main"
+  deploy:
+    needs: guard
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: prod
+      ref: ${{ github.sha }}
+      namespace: silteme-prod
+      values_file: infra/k8s/silteme/values-prod.yaml
+      base_url: https://silteme.kz
+      api_url: https://api.silteme.kz
+    secrets: inherit

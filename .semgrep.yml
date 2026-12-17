@@ -1,0 +1,72 @@
+# Project SAST rules (run in CI with `semgrep scan --config .semgrep.yml`). Tailored to AGENTS.md invariants.
+rules:
+  - id: no-eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: eval / new Function executes arbitrary code
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+
+  - id: no-shell-exec
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Use execFile/spawn with an argument array, never a shell string (command injection)
+    pattern-either:
+      - pattern: require('child_process').exec(...)
+      - pattern: |
+          import { exec } from 'node:child_process';
+          ...
+          exec(...);
+      - pattern: |
+          import { execSync } from 'node:child_process';
+          ...
+          execSync(...);
+
+  - id: no-raw-sql-interpolation
+    languages: [typescript]
+    severity: ERROR
+    message: 'sql.raw / unsafe with interpolated input enables SQL injection; use parameterised sql tags'
+    pattern-either:
+      - pattern: sql.raw(`...${$X}...`)
+      - pattern: $DB.unsafe(`...${$X}...`)
+
+  - id: no-dangerous-html
+    languages: [typescript]
+    severity: ERROR
+    message: 'dangerouslySetInnerHTML renders unescaped HTML (XSS); creator content is untrusted'
+    pattern: <$EL dangerouslySetInnerHTML={...} />
+    paths:
+      exclude: [apps/web/app/layout.tsx]
+
+  - id: no-pii-in-logs
+    languages: [typescript]
+    severity: ERROR
+    message: 'Do not log buyer phone/email (AGENTS.md, no PII in logs); log masked or hashed values'
+    patterns:
+      - pattern-either:
+          - pattern: '$LOG.$LEVEL({..., phone: $X, ...}, ...)'
+          - pattern: '$LOG.$LEVEL({..., email: $X, ...}, ...)'
+          - pattern: console.$LEVEL(..., $Y.phone, ...)
+          - pattern: console.$LEVEL(..., $Y.email, ...)
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(trace|debug|info|warn|error|fatal|log)$
+
+  - id: jwt-verify-without-algorithms
+    languages: [typescript]
+    severity: WARNING
+    message: Pin the JWT algorithm when verifying
+    pattern: jwtVerify($T, $K)
+
+  - id: webhook-json-before-signature
+    languages: [typescript]
+    severity: ERROR
+    message: 'Webhook body must be signature-verified before JSON.parse (AGENTS.md webhooks rule)'
+    patterns:
+      - pattern-inside: |
+          $APP.post('/webhooks/stripe', ...)
+      - pattern: JSON.parse($BODY)
+      - pattern-not-inside: |
+          if (<... verify ...>) { ... }
+          ...

@@ -1,0 +1,16 @@
+# gitleaks config: default rules + allowlist for documented, non-secret test fixtures.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public example/test values (not secrets)"
+regexes = [
+  '''AKIAIOSFODNN7EXAMPLE''',            # AWS documentation example key
+  '''sk_test_(mock|xxx)''',
+  '''whsec_(mock_secret|xxx)''',
+  '''ZGV2LW9ubHktMzItYnl0ZS1rZXktY2hhbmdlLW1lISE=''', # dev-only PII key default, rejected in production by config.ts
+]
+paths = [
+  '''\.env\.example$''',
+  '''pnpm-lock\.yaml$''',
+]

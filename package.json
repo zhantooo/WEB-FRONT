@@ -17,6 +17,7 @@
     "test:contract": "pnpm --filter @silteme/api test:contract",
     "test:e2e": "pnpm --filter @silteme/web test:e2e",
     "build": "pnpm -r build",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:int && pnpm test:contract && pnpm check:drift",
     "db:migrate": "pnpm --filter @silteme/api db:migrate",
     "db:seed": "pnpm --filter @silteme/api db:seed",
     "dev": "pnpm -r --parallel dev",

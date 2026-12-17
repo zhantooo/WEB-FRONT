@@ -1,0 +1,32 @@
+# Deploy to dev.silteme.kz. Runs on every push to main, or on demand for any branch
+# (the orchestrator's deploy_dev node dispatches it with the agent's branch as `ref`).
+name: deploy-dev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or SHA to deploy
+        required: true
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # GitHub OIDC → AWS (no static keys)
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: dev
+      ref: ${{ inputs.ref || github.sha }}
+      namespace: silteme-dev
+      values_file: infra/k8s/silteme/values-dev.yaml
+      base_url: https://dev.silteme.kz
+      api_url: https://api.dev.silteme.kz
+    secrets: inherit
