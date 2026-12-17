@@ -33,7 +33,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: OpenAPI lint
-        run: pnpm dlx @redocly/cli@1 lint docs/specs/openapi.yaml --format=github-actions
+        run: pnpm dlx --package=@redocly/cli@1 redocly lint docs/specs/openapi.yaml --format=github-actions
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Unit
@@ -125,7 +125,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
       - name: Trivy (block CRITICAL)
         if: steps.df.outputs.ok == 'true'
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: silteme-${{ matrix.app }}:ci
           severity: CRITICAL
