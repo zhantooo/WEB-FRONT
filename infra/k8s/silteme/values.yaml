@@ -1,0 +1,89 @@
+# Defaults shared by dev and prod. Environment files override (values-dev.yaml, values-prod.yaml).
+env: dev
+domain: dev.silteme.kz          # web host
+apiHost: api.dev.silteme.kz     # api host
+
+image:
+  registry: ""                  # set by CI: <account>.dkr.ecr.<region>.amazonaws.com
+  tag: latest                   # set by CI: short git SHA (immutable)
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  # IRSA role (S3 uploads, Secrets Manager via External Secrets). From Terraform output `app_irsa_role_arn`.
+  roleArn: ""
+
+# Secrets never live in git: External Secrets Operator syncs them from AWS Secrets Manager.
+externalSecret:
+  enabled: true
+  secretStore: aws-secrets-manager      # ClusterSecretStore name (installed by Terraform)
+  remoteKey: silteme/dev/app            # JSON secret with the keys below
+  keys:
+    - DATABASE_URL
+    - REDIS_URL
+    - JWT_SECRET
+    - PII_ENC_KEY
+    - STRIPE_SECRET_KEY
+    - STRIPE_WEBHOOK_SECRET
+    - TELEGRAM_BOT_TOKEN
+    - TELEGRAM_WEBHOOK_SECRET
+    - RESEND_API_KEY
+    - GEMINI_API_KEY
+    - WEB_REVALIDATE_SECRET
+
+config:
+  EXTERNAL_APIS_MODE: live
+  S3_REGION: eu-central-1
+  S3_BUCKET: ""
+  LOG_LEVEL: info
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318
+  RATE_LIMIT_PUBLIC_PER_MIN: "120"
+  RATE_LIMIT_CHECKOUT_PER_MIN: "20"
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile: { type: RuntimeDefault }
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+
+api:
+  replicas: 2
+  port: 4000
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  hpa: { enabled: true, min: 2, max: 10, cpu: 65, memory: 80 }
+  pdb: { minAvailable: 1 }
+
+worker:
+  replicas: 1
+  concurrency: 20
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+  hpa: { enabled: true, min: 1, max: 4, cpu: 70, memory: 80 }
+  pdb: { minAvailable: 1 }
+
+web:
+  replicas: 2
+  port: 3000
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "1", memory: 768Mi }
+  hpa: { enabled: true, min: 2, max: 10, cpu: 65, memory: 80 }
+  pdb: { minAvailable: 1 }
+
+migrations:
+  enabled: true   # Helm pre-install/pre-upgrade Job: forward-only migrations before new pods roll out
+
+ingress:
+  className: nginx
+  clusterIssuer: letsencrypt-prod
+  # Per-IP limits at the edge (the API also rate-limits per route in-process).
+  rateLimit: { rps: 20, burst: 5, connections: 30, whitelist: "" }    # whitelist: load-generator CIDRs during load tests
+  bodySize: 2m          # uploads go straight to S3 via presigned URLs, so request bodies stay small

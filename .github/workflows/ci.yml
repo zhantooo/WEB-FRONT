@@ -97,6 +97,29 @@ jobs:
       # Project rules (.semgrep.yml) are versioned with the code, so findings are reproducible offline.
       - run: semgrep scan --config .semgrep.yml --error --metrics=off --exclude .agents/skills/vendor --exclude .claude/skills
 
+  k8s:
+    name: Helm lint + kubeconform
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chart present?
+        id: chart
+        run: echo "ok=$([ -f infra/k8s/silteme/Chart.yaml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@v4
+        if: steps.chart.outputs.ok == 'true'
+        with:
+          version: v3.16.3
+      - name: Lint and validate rendered manifests (dev + prod)
+        if: steps.chart.outputs.ok == 'true'
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          for env in dev prod; do
+            helm lint infra/k8s/silteme -f infra/k8s/silteme/values-$env.yaml
+            helm template silteme infra/k8s/silteme -f infra/k8s/silteme/values-$env.yaml --set image.tag=ci > rendered-$env.yaml
+            ./kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.31.0 rendered-$env.yaml
+          done
+
   images:
     name: build + Trivy scan (${{ matrix.app }})
     runs-on: ubuntu-latest

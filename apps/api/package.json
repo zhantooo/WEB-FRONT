@@ -7,7 +7,8 @@
     "./bootstrap": "./src/bootstrap.ts",
     "./jobs": "./src/jobs/handlers.ts",
     "./queue": "./src/lib/queue.ts",
-    "./config": "./src/config.ts"
+    "./config": "./src/config.ts",
+    "./telemetry": "./src/telemetry.ts"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",

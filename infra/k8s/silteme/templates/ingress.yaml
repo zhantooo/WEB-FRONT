@@ -1,0 +1,40 @@
+{{- $rl := .Values.ingress.rateLimit -}}
+{{- range $kind := list "web" "api" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $.Release.Name }}-{{ $kind }}
+  labels: {{- include "silteme.labels" $ | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ $.Values.ingress.clusterIssuer }}
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ $.Values.ingress.bodySize | quote }}
+    # Per-IP rate limiting (429 on breach). Security headers, HSTS, TLS 1.2/1.3 and gzip/brotli are set
+    # globally in the ingress-nginx controller config (infra/terraform, ingress_nginx values).
+    nginx.ingress.kubernetes.io/limit-rps: {{ $rl.rps | quote }}
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ $rl.burst | quote }}
+    nginx.ingress.kubernetes.io/limit-connections: {{ $rl.connections | quote }}
+    {{- with $rl.whitelist }}
+    nginx.ingress.kubernetes.io/limit-whitelist: {{ . | quote }}
+    {{- end }}
+    {{- if eq $kind "api" }}
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+    {{- end }}
+spec:
+  ingressClassName: {{ $.Values.ingress.className }}
+  tls:
+    - hosts: [{{ ternary $.Values.domain $.Values.apiHost (eq $kind "web") | quote }}]
+      secretName: {{ $.Release.Name }}-{{ $kind }}-tls
+  rules:
+    - host: {{ ternary $.Values.domain $.Values.apiHost (eq $kind "web") | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $.Release.Name }}-{{ $kind }}
+                port: { name: http }
+{{- end }}

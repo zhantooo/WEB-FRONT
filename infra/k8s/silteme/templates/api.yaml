@@ -1,0 +1,71 @@
+{{- $c := dict "root" . "component" "api" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-api
+  labels: {{- include "silteme.labels" . | nindent 4 }}
+    {{- include "silteme.selector" $c | nindent 4 }}
+spec:
+  {{- if not .Values.api.hpa.enabled }}
+  replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 25% }   # zero-downtime rollout
+  selector:
+    matchLabels: {{- include "silteme.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "silteme.labels" . | nindent 8 }}
+        {{- include "silteme.selector" $c | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 30
+      {{- include "silteme.spread" $c | nindent 6 }}
+      containers:
+        - name: api
+          image: {{ include "silteme.image" $c }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{ name: http, containerPort: {{ .Values.api.port }} }]
+          envFrom: {{- include "silteme.envFrom" . | nindent 12 }}
+          env:
+            - { name: PORT, value: {{ .Values.api.port | quote }} }
+            - { name: OTEL_SERVICE_NAME, value: silteme-api }
+            - { name: APP_VERSION, value: {{ .Values.image.tag | quote }} }
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }   # checks the DB; pod leaves the Service if Postgres is unreachable
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop: { sleep: { seconds: 5 } }       # let the ingress drop the endpoint before SIGTERM
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-api
+  labels: {{- include "silteme.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "silteme.selector" $c | nindent 4 }}
+  ports: [{ name: http, port: {{ .Values.api.port }}, targetPort: http }]

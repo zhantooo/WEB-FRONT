@@ -1,0 +1,49 @@
+{{- $c := dict "root" . "component" "worker" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-worker
+  labels: {{- include "silteme.labels" . | nindent 4 }}
+    {{- include "silteme.selector" $c | nindent 4 }}
+spec:
+  {{- if not .Values.worker.hpa.enabled }}
+  replicas: {{ .Values.worker.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels: {{- include "silteme.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "silteme.labels" . | nindent 8 }}
+        {{- include "silteme.selector" $c | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 60   # finish in-flight jobs (worker.close())
+      containers:
+        - name: worker
+          image: {{ include "silteme.image" $c }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom: {{- include "silteme.envFrom" . | nindent 12 }}
+          env:
+            - { name: OTEL_SERVICE_NAME, value: silteme-worker }
+            - { name: WORKER_CONCURRENCY, value: {{ .Values.worker.concurrency | quote }} }
+            - { name: WORKER_HEARTBEAT_FILE, value: /tmp/worker-alive }
+          securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          # No HTTP: the worker refreshes /tmp/worker-alive every 10 s while Redis is ready.
+          startupProbe:
+            exec: { command: [sh, -c, "test -f /tmp/worker-alive"] }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            exec: { command: [sh, -c, "test $(( $(date +%s) - $(stat -c %Y /tmp/worker-alive) )) -lt 60"] }
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            exec: { command: [sh, -c, "test $(( $(date +%s) - $(stat -c %Y /tmp/worker-alive) )) -lt 30"] }
+            periodSeconds: 10
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

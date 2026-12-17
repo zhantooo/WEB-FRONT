@@ -1,0 +1,13 @@
+env: prod
+domain: silteme.kz
+apiHost: api.silteme.kz
+externalSecret:
+  remoteKey: silteme/prod/app
+config:
+  EXTERNAL_APIS_MODE: live
+  S3_BUCKET: silteme-prod-uploads
+api: { hpa: { min: 3, max: 30 }, pdb: { minAvailable: 2 } }
+web: { hpa: { min: 3, max: 30 }, pdb: { minAvailable: 2 } }
+worker: { hpa: { min: 2, max: 8 }, pdb: { minAvailable: 1 } }
+ingress:
+  rateLimit: { rps: 30, burst: 5, connections: 50, whitelist: "" }

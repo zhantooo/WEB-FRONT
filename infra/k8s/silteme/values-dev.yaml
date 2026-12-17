@@ -1,0 +1,11 @@
+env: dev
+domain: dev.silteme.kz
+apiHost: api.dev.silteme.kz
+externalSecret:
+  remoteKey: silteme/dev/app
+config:
+  EXTERNAL_APIS_MODE: mock   # dev uses deterministic mocks unless a run needs live sandboxes
+  S3_BUCKET: silteme-dev-uploads
+api: { hpa: { min: 1, max: 4 }, pdb: { minAvailable: 0 } }
+web: { hpa: { min: 1, max: 4 }, pdb: { minAvailable: 0 } }
+worker: { hpa: { min: 1, max: 2 }, pdb: { minAvailable: 0 } }
